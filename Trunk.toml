@@ -1,0 +1,4 @@
+[build]
+target = "web/index.html"
+dist = "docs/app"
+public_url = "/TStamp/app/"

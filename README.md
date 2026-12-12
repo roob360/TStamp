@@ -1,45 +1,52 @@
 # TStamp
 
-Aplikasi desktop (Electron) untuk menambahkan timestamp, lokasi, hashtag, dan logo pada foto, untuk kebutuhan laporan logbook.
+Menambahkan timestamp, lokasi, hashtag, dan logo pada foto, untuk laporan logbook.
+Ditulis dengan Rust murni (egui). Satu kode untuk aplikasi Windows dan aplikasi web (WASM).
 
-## Unduh
-
-Unduh `TStamp.exe` (portable, tanpa instalasi) dari [halaman Rilis](https://github.com/roob360/TStamp/releases/latest). Panduan lengkap ada di [roob360.github.io/TStamp](https://roob360.github.io/TStamp/).
+- Windows: unduh `TStamp.exe` (portable) dari [halaman Rilis](https://github.com/roob360/TStamp/releases/latest).
+- Web: [roob360.github.io/TStamp/app](https://roob360.github.io/TStamp/app/). Semua diproses di browser, foto tidak diunggah.
 
 ## Fitur
 
-- Input foto lewat drag and drop, Ctrl+V, atau tombol Tambah foto. Bisa banyak foto sekaligus.
-- Tanggal dan jam bisa diatur per foto, atau diterapkan ke semua foto.
-- Jam acak dalam rentang yang ditentukan (default 09.00 sampai 17.00), bisa berurutan naik per tanggal.
-- Tanggal otomatis (ganti hari tiap N foto), pilih banyak foto, dan urutkan ulang dengan drag.
-- Pengaturan tampilan: posisi 9 titik, font, ukuran, warna, transparansi, bayangan, kotak latar, format tanggal dan jam.
-- Pengaturan per foto: lokasi, hashtag, posisi, ukuran, sembunyikan logo atau teks, nama file output.
-- Lokasi, hashtag, dan logo bisa diubah. Pengaturan diingat.
-- Simpan satu foto, simpan semua ke satu folder, atau salin ke clipboard (tombol atau Ctrl+C).
+- Input foto lewat drag and drop, Ctrl+V, atau tombol Tambah foto. Banyak foto sekaligus; orientasi EXIF dihormati.
+- Tanggal dan jam per foto, atau diterapkan ke semua / foto yang dicentang.
+- Jam acak dalam rentang (default 09.00 sampai 17.00), bisa berurutan naik per tanggal.
+- Batch tanggal: ganti hari tiap N foto, atau sebar foto merata ke rentang tanggal; opsi lewati Sabtu dan Minggu.
+- Shift siang, malam (melewati 00.00, jam setelahnya otomatis tanggal berikutnya), atau rentang kustom; bisa diganti per foto.
+- Nama file dengan pola: `{nama}` `{no}` `{tanggal}` `{jam}` `{lokasi}`, nomor mulai dan digit.
+- Kelola foto: urutkan menurut nama atau waktu, balikkan, naik/turun, gandakan, kosongkan, urut ulang dengan drag.
+- Posisi 9 titik, ukuran, margin, warna, transparansi, bayangan, kotak latar, format tanggal dan jam.
+- Per foto: lokasi, hashtag, posisi, ukuran, sembunyikan logo atau teks, nama file output.
+- Simpan satu foto, simpan semua (folder di Windows, satu ZIP di web), atau salin ke clipboard.
+- Pengaturan diingat (file di Windows, localStorage di web).
 
-## Menjalankan
+Pintasan: Ctrl+V tempel, Ctrl+C salin, Ctrl+S simpan, Ctrl+Shift+S simpan semua, Delete hapus, panah atas/bawah pilih foto.
 
-Butuh Node.js.
+## Membangun dan merilis (semua lokal)
 
-```
-npm install
-npm start
-```
-
-Di Windows bisa dengan klik dua kali `jalankan.bat`.
-
-## Membuat .exe portable
+Butuh [Rust](https://rustup.rs), target WASM, dan trunk (sekali saja):
 
 ```
-npm run build
+rustup target add wasm32-unknown-unknown
+cargo install trunk --locked
 ```
 
-Hasilnya `dist\TStamp.exe`. Di Windows bisa dengan klik dua kali `build.bat`.
+```
+cargo run --release          # jalankan di desktop
+cargo test                   # uji inti
+.\build.ps1                  # uji + dist\TStamp.exe + docs\app (web)
+```
 
-## Font teks pada foto
+- Web: commit `docs/app` lalu push; GitHub Pages menyajikan folder `docs` (Settings, Pages, branch main, folder /docs).
+- Rilis: `.\rilis.ps1 v2.0.0` membuat rilis GitHub dari `dist\TStamp.exe` (butuh `gh` yang sudah login).
+- Uji web lokal: `trunk serve`, buka http://127.0.0.1:8080/TStamp/app/
 
-Teks pada foto memakai Roboto bila tersedia. Pasang Roboto di sistem, atau taruh `Roboto-Regular.ttf` di folder `fonts`. Tanpa itu, dipakai Segoe UI.
+## Struktur
 
-## Tampilan
+- `src/core.rs`: tanggal, jam, format, jam acak (tanpa UI).
+- `src/stamp.rs`: baca gambar, gambar teks/kotak/logo, simpan JPG/PNG.
+- `src/platform.rs`: bagian yang beda desktop dan web (dialog file, thread/async, clipboard, ZIP).
+- `src/app.rs`: antarmuka.
+- `assets/`: font Roboto (SIL OFL) yang ditanam ke dalam program.
 
-Antarmuka mengikuti design system "macOS 27" (tema terang dan gelap mengikuti pengaturan sistem).
+Catatan: pilihan font sistem (Segoe UI, Arial, dll.) dihapus karena web tidak punya akses ke font sistem; teks selalu memakai Roboto.

@@ -1,0 +1,10 @@
+{
+  "name": "TStamp",
+  "short_name": "TStamp",
+  "description": "Timestamp foto untuk logbook",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#1c1c1e",
+  "theme_color": "#1c1c1e",
+  "icons": [{ "src": "icon.png", "sizes": "any", "type": "image/png" }]
+}

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>TStamp: timestamp foto untuk logbook</title>
+  <meta name="description" content="Tambahkan tanggal, jam, lokasi, hashtag, dan logo pada foto untuk laporan logbook. Berjalan di browser, foto tidak diunggah ke mana pun.">
+  <link rel="icon" href="/TStamp/app/icon-c33808aa73795a75.png" integrity="sha384-AT+BDdRPbeyP9fzgbatWiRpJ77Vs6YRvDkJaKj7oogWzlL02pOookfi1O42Zon0L"/>
+  
+  
+  <link rel="manifest" href="manifest.webmanifest">
+  
+<script type="module">
+import init, * as bindings from '/TStamp/app/tstamp-468cf2cbe13cc16e.js';
+
+const wasm = await init({ module_or_path: '/TStamp/app/tstamp-762beb43271cf1a3_bg.wasm' });
+
+
+window.wasmBindings = bindings;
+
+
+dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
+
+</script>
+  <style>
+    html, body { margin: 0; height: 100%; background: #f2f2f7; }
+    @media (prefers-color-scheme: dark) { html, body { background: #1c1c1e; } #loading { color: #aaa; } }
+    canvas { display: block; width: 100%; height: 100%; }
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #555; }
+  </style>
+<link rel="modulepreload" href="/TStamp/app/tstamp-468cf2cbe13cc16e.js" crossorigin="anonymous" integrity="sha384-BOcKhbxBzZeOrK3GyM1P9xVkva0JIG3T3IrSUGoFyi/INa/Havp5R93ipDiTU2R0"><link rel="preload" href="/TStamp/app/tstamp-762beb43271cf1a3_bg.wasm" crossorigin="anonymous" integrity="sha384-jthxzhxzDqI360+1c2xXRQGVzB9/JbRlt81YFf3bipzQghr6B/sM94icwGbDJ5OK" as="fetch" type="application/wasm"></head>
+<body>
+  <canvas id="tstamp_canvas"></canvas>
+  <div id="loading">Memuat TStamp...</div>
+</body>
+</html>
