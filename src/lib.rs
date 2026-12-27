@@ -4,6 +4,7 @@ pub mod app;
 pub mod core;
 pub mod platform;
 pub mod stamp;
+pub mod ui;
 
 #[cfg(target_arch = "wasm32")]
 pub mod web {

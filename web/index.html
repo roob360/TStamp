@@ -9,13 +9,38 @@
   <link data-trunk rel="icon" href="../icon.png">
   <link data-trunk rel="copy-file" href="../icon.svg">
   <link data-trunk rel="copy-file" href="manifest.webmanifest">
+  <link data-trunk rel="copy-file" href="sw.js">
+  <link data-trunk rel="copy-file" href="icon-192.png">
+  <link data-trunk rel="copy-file" href="icon-512.png">
+  <link data-trunk rel="copy-file" href="icon-maskable.png">
+  <link rel="apple-touch-icon" href="icon-maskable.png">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
+  <script>
+    // Tawaran pasang dari browser disimpan, dipakai tombol "Pasang" di dalam aplikasi.
+    window.tstampPasang = null;
+    addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.tstampPasang = e; });
+    addEventListener('appinstalled', () => { window.tstampPasang = null; });
+    // Unduh langsung, tanpa dialog tambahan.
+    window.tstampUnduh = (nama, isi) => {
+      const jenis = { jpg: 'image/jpeg', png: 'image/png', zip: 'application/zip' }[nama.split('.').pop()] || '';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([isi], { type: jenis }));
+      a.download = nama;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    };
+    if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+  </script>
   <link rel="manifest" href="manifest.webmanifest">
   <link data-trunk rel="rust" data-wasm-opt="0" data-bin="tstamp" data-type="main" href="../Cargo.toml">
   <style>
     html, body { margin: 0; height: 100%; background: #f2f2f7; }
-    @media (prefers-color-scheme: dark) { html, body { background: #1c1c1e; } #loading { color: #aaa; } }
+    @media (prefers-color-scheme: dark) { html, body { background: #0e0e10; } #loading { color: #a1a1a8; } }
     canvas { display: block; width: 100%; height: 100%; }
-    #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #555; }
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #66666b; }
   </style>
 </head>
 <body>

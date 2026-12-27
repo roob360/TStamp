@@ -9,12 +9,37 @@
   <link rel="icon" href="/TStamp/app/icon-c33808aa73795a75.png" integrity="sha384-AT+BDdRPbeyP9fzgbatWiRpJ77Vs6YRvDkJaKj7oogWzlL02pOookfi1O42Zon0L"/>
   
   
+  
+  
+  
+  
+  <link rel="apple-touch-icon" href="icon-maskable.png">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e0e10" media="(prefers-color-scheme: dark)">
+  <script>
+    // Tawaran pasang dari browser disimpan, dipakai tombol "Pasang" di dalam aplikasi.
+    window.tstampPasang = null;
+    addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.tstampPasang = e; });
+    addEventListener('appinstalled', () => { window.tstampPasang = null; });
+    // Unduh langsung, tanpa dialog tambahan.
+    window.tstampUnduh = (nama, isi) => {
+      const jenis = { jpg: 'image/jpeg', png: 'image/png', zip: 'application/zip' }[nama.split('.').pop()] || '';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([isi], { type: jenis }));
+      a.download = nama;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    };
+    if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+  </script>
   <link rel="manifest" href="manifest.webmanifest">
   
 <script type="module">
-import init, * as bindings from '/TStamp/app/tstamp-ab1a72d7658e86dd.js';
+import init, * as bindings from '/TStamp/app/tstamp-d3e0f9c62bd17864.js';
 
-const wasm = await init({ module_or_path: '/TStamp/app/tstamp-ff1711c06730d81e_bg.wasm' });
+const wasm = await init({ module_or_path: '/TStamp/app/tstamp-1f032d3501026556_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -25,11 +50,11 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 </script>
   <style>
     html, body { margin: 0; height: 100%; background: #f2f2f7; }
-    @media (prefers-color-scheme: dark) { html, body { background: #1c1c1e; } #loading { color: #aaa; } }
+    @media (prefers-color-scheme: dark) { html, body { background: #0e0e10; } #loading { color: #a1a1a8; } }
     canvas { display: block; width: 100%; height: 100%; }
-    #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #555; }
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #66666b; }
   </style>
-<link rel="modulepreload" href="/TStamp/app/tstamp-ab1a72d7658e86dd.js" crossorigin="anonymous" integrity="sha384-Hs3wrqYawYYQ0nvynbojaDZWDuAOPKkGYJnY/1fro7sZDMim53x+sLfRNj/qaL9v"><link rel="preload" href="/TStamp/app/tstamp-ff1711c06730d81e_bg.wasm" crossorigin="anonymous" integrity="sha384-U0wU1sq1bwGYWuoam9RSRoFPlEjfko/+hdqPfxLWfnajQr2evsJupTjZKVT6nHi1" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="/TStamp/app/tstamp-d3e0f9c62bd17864.js" crossorigin="anonymous" integrity="sha384-t0E0gkS9QgQPdnzMIiBQYwQ8BW2A5XacomQw74xHreCNybpIsNSaVPI/9cQceqo0"><link rel="preload" href="/TStamp/app/tstamp-1f032d3501026556_bg.wasm" crossorigin="anonymous" integrity="sha384-BdZE8/BdmevX2WiHe3pAbYHuAc4Jc0UKR8OzyL6L6P4lqqBZWiSFTk790hQt8mD+" as="fetch" type="application/wasm"></head>
 <body>
   <canvas id="tstamp_canvas"></canvas>
   <div id="loading">Memuat TStamp...</div>

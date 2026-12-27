@@ -171,6 +171,12 @@ mod imp {
     }
 
     pub fn install_web_paste(_n: Notify) {}
+
+    pub fn can_install() -> bool {
+        false
+    }
+
+    pub fn install_app() {}
 }
 
 // ---------- Web ----------
@@ -235,14 +241,14 @@ mod imp {
         }
     }
 
-    pub async fn save_file(name: &str, ext: &str, bytes: Vec<u8>, n: &Notify) {
-        let h = rfd::AsyncFileDialog::new().set_file_name(name).add_filter("Berkas", &[ext]).save_file().await;
-        match h {
-            None => n.status("Dibatalkan."),
-            Some(h) => match h.write(&bytes).await {
-                Ok(()) => n.status(format!("Diunduh: {name}")),
-                Err(e) => n.status(format!("Gagal menyimpan: {e}")),
-            },
+    /// Unduh lewat window.tstampUnduh di web/index.html; dialog simpan rfd di web berbahasa Inggris.
+    pub async fn save_file(name: &str, _ext: &str, bytes: Vec<u8>, n: &Notify) {
+        let res = js_sys::Reflect::get(&js_sys::global(), &"tstampUnduh".into())
+            .and_then(|f| f.dyn_into::<js_sys::Function>())
+            .and_then(|f| f.call2(&wasm_bindgen::JsValue::NULL, &name.into(), &js_sys::Uint8Array::from(bytes.as_slice())));
+        match res {
+            Ok(_) => n.status(format!("Diunduh: {name}")),
+            Err(e) => n.status(format!("Gagal menyimpan: {e:?}")),
         }
     }
 
@@ -260,6 +266,25 @@ mod imp {
                 n.send(Msg::Files(out));
             }
         });
+    }
+
+    /// Tawaran pasang PWA yang disimpan web/index.html, bila browser memberikannya.
+    fn install_offer() -> Option<wasm_bindgen::JsValue> {
+        let v = js_sys::Reflect::get(&js_sys::global(), &"tstampPasang".into()).ok()?;
+        v.is_object().then_some(v)
+    }
+
+    pub fn can_install() -> bool {
+        install_offer().is_some()
+    }
+
+    pub fn install_app() {
+        let Some(e) = install_offer() else { return };
+        if let Ok(f) = js_sys::Reflect::get(&e, &"prompt".into()).and_then(|f| f.dyn_into::<js_sys::Function>()) {
+            let _ = f.call0(&e);
+        }
+        // Tawaran hanya berlaku sekali.
+        let _ = js_sys::Reflect::set(&js_sys::global(), &"tstampPasang".into(), &wasm_bindgen::JsValue::NULL);
     }
 
     /// Paste gambar (Ctrl+V) di web: egui hanya meneruskan teks, jadi dengarkan event paste sendiri.
@@ -285,7 +310,7 @@ mod imp {
                 let mut out = Vec::new();
                 for f in list {
                     if let Ok(buf) = JsFuture::from(f.array_buffer()).await {
-                        out.push((String::new(), js_sys::Uint8Array::new(&buf).to_vec()));
+                        out.push((f.name(), js_sys::Uint8Array::new(&buf).to_vec()));
                     }
                 }
                 if !out.is_empty() {
@@ -298,7 +323,7 @@ mod imp {
     }
 }
 
-pub use imp::{install_web_paste, now_ms, read_dropped, run_tasks};
+pub use imp::{can_install, install_app, install_web_paste, now_ms, read_dropped, run_tasks};
 use imp::spawn;
 
 // ---------- API bersama ----------

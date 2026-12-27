@@ -2,7 +2,8 @@
 use crate::core::*;
 use crate::platform::{self, ExportCfg, ExportItem, Loaded, Msg, Notify};
 use crate::stamp::{self, LogoOpts, Stamp, TextOpts};
-use egui::{Align, Color32, Layout, RichText, Sense, Vec2};
+use crate::ui::{self as kit, Gaya, Ikon, warna};
+use egui::{Align, Layout, RichText, Sense, Vec2};
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{channel, Receiver};
@@ -161,6 +162,11 @@ pub struct App {
     rx: Receiver<Msg>,
     logo: Option<Arc<RgbaImage>>,
     logo_tex: Option<egui::TextureHandle>,
+    ikon: egui::TextureHandle,
+    /// Tab aktif di layar sempit: 0 foto, 1 daftar, 2 atur.
+    tab: u8,
+    /// Layar HP: seluruh antarmuka diperbesar supaya mudah disentuh.
+    hp: bool,
     preview: Option<Preview>,
     status: String,
     progress: Option<(usize, usize)>,
@@ -169,39 +175,21 @@ pub struct App {
     ctrl_at: f64,
 }
 
+/// Ikon aplikasi untuk bilah atas.
+fn ikon_app(ctx: &egui::Context) -> egui::TextureHandle {
+    let img = image::load_from_memory(include_bytes!("../icon.png")).expect("icon.png tertanam").to_rgba8();
+    let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+    ctx.load_texture("ikon", ci, egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear)))
+}
+
 fn today() -> Date {
     // 86400000 ms per hari; zona waktu UTC cukup sebagai tanggal awal, bisa diubah pengguna.
     Date::from_days((platform::now_ms() / 86_400_000.0) as i64)
 }
 
-fn setup_fonts(ctx: &egui::Context) {
-    let mut f = egui::FontDefinitions::default();
-    f.font_data.insert("roboto".into(), Arc::new(egui::FontData::from_static(stamp::regular_font_bytes())));
-    f.font_data.insert("roboto-bold".into(), Arc::new(egui::FontData::from_static(stamp::bold_font_bytes())));
-    f.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "roboto".into());
-    ctx.set_fonts(f);
-}
-
-fn setup_style(ctx: &egui::Context) {
-    ctx.all_styles_mut(|st| {
-        st.spacing.item_spacing = egui::vec2(8.0, 7.0);
-        st.spacing.button_padding = egui::vec2(10.0, 5.0);
-        st.spacing.interact_size.y = 26.0;
-        st.spacing.slider_width = 150.0;
-        let r = egui::CornerRadius::same(7);
-        st.visuals.widgets.noninteractive.corner_radius = r;
-        st.visuals.widgets.inactive.corner_radius = r;
-        st.visuals.widgets.hovered.corner_radius = r;
-        st.visuals.widgets.active.corner_radius = r;
-        st.visuals.widgets.open.corner_radius = r;
-        st.visuals.window_corner_radius = egui::CornerRadius::same(12);
-    });
-}
-
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> App {
-        setup_fonts(&cc.egui_ctx);
-        setup_style(&cc.egui_ctx);
+        kit::pasang(&cc.egui_ctx);
         let s: Settings = cc.storage.and_then(|st| eframe::get_value(st, STORAGE_KEY)).unwrap_or_default();
         let (tx, rx) = channel();
         let n = Notify { tx, ctx: cc.egui_ctx.clone() };
@@ -227,6 +215,9 @@ impl App {
             rx,
             logo: None,
             logo_tex: None,
+            ikon: ikon_app(&cc.egui_ctx),
+            tab: 0,
+            hp: false,
             preview: None,
             status: String::new(),
             progress: None,
@@ -694,38 +685,58 @@ impl App {
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_centered(|ui| {
-            ui.add_space(4.0);
-            ui.label(RichText::new("TStamp").size(18.0).strong());
-            ui.label(RichText::new("Timestamp foto untuk logbook").weak());
-            ui.add_space(12.0);
-            if ui.button("Tambah foto").on_hover_text("Atau seret foto ke jendela, atau Ctrl+V").clicked() {
-                platform::pick_images(self.n.clone());
+            ui.add(egui::Image::new(&self.ikon).fit_to_exact_size(Vec2::splat(30.0)));
+            let sempit = ui.available_width() < 600.0;
+            // Di HP nama mengalah saat tombol Pasang tampil supaya bilah muat.
+            if !sempit || !platform::can_install() {
+                ui.label(kit::judul("TStamp", 17.0));
             }
-            let ready = self.cur().is_some_and(|i| matches!(i.state, State::Ready));
-            if ui.add_enabled(ready, egui::Button::new("Salin ke clipboard")).on_hover_text("Ctrl+C").clicked() {
-                self.do_copy();
+            if !sempit {
+                ui.label(RichText::new("Timestamp foto untuk logbook").weak());
             }
-            if ui.add_enabled(ready, egui::Button::new("Simpan foto ini")).on_hover_text("Ctrl+S").clicked() {
-                self.do_save_one();
-            }
-            let any = self.items.iter().any(|i| matches!(i.state, State::Ready));
-            let all_label = if cfg!(target_arch = "wasm32") { "Simpan semua (ZIP)" } else { "Simpan semua" };
-            let b = egui::Button::new(RichText::new(all_label).strong().color(Color32::WHITE)).fill(ui.visuals().selection.bg_fill);
-            if ui.add_enabled(any && self.progress.is_none(), b).on_hover_text("Ctrl+Shift+S").clicked() {
-                self.do_save_all();
-            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if kit::tombol(ui, Some(Ikon::Tambah), if sempit { "Tambah" } else { "Tambah foto" }, Gaya::Biasa, 0.0, true).on_hover_text("Atau seret foto ke jendela, atau Ctrl+V").clicked() {
+                    platform::pick_images(self.n.clone());
+                }
+                let ready = self.cur().is_some_and(|i| matches!(i.state, State::Ready));
+                if kit::tombol(ui, Some(Ikon::Salin), if sempit { "" } else { "Salin ke clipboard" }, Gaya::Biasa, 0.0, ready).on_hover_text("Salin ke clipboard (Ctrl+C)").clicked() {
+                    self.do_copy();
+                }
+                if platform::can_install() && kit::tombol(ui, Some(Ikon::Pasang), "Pasang", Gaya::Biasa, 0.0, true).on_hover_text("Pasang TStamp di perangkat ini, bisa dibuka tanpa internet").clicked() {
+                    platform::install_app();
+                }
+            });
         });
     }
 
     fn statusbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_centered(|ui| {
             if let Some((d, t)) = self.progress {
-                ui.add(egui::ProgressBar::new(d as f32 / t.max(1) as f32).desired_width(180.0).text(format!("{d}/{t}")));
+                ui.add(egui::ProgressBar::new(d as f32 / t.max(1) as f32).desired_width(180.0).fill(warna(ui).aksen).text(format!("{d}/{t}")));
             }
-            ui.label(RichText::new(&self.status).weak());
+            ui.label(RichText::new(&self.status).weak().small());
+            if ui.available_width() < 500.0 {
+                return;
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(RichText::new("Ctrl+V tempel · Ctrl+C salin · Delete hapus · Panah atas/bawah pilih").weak().small());
             });
+        });
+    }
+
+    /// Aksi utama, menempel di dasar panel daftar.
+    fn save_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let w = kit::bagi(ui, 2);
+            let ready = self.cur().is_some_and(|i| matches!(i.state, State::Ready));
+            if kit::tombol(ui, Some(Ikon::Simpan), "Simpan foto ini", Gaya::Biasa, w, ready).on_hover_text("Ctrl+S").clicked() {
+                self.do_save_one();
+            }
+            let any = self.items.iter().any(|i| matches!(i.state, State::Ready));
+            let label = if cfg!(target_arch = "wasm32") && !self.hp { "Simpan semua (ZIP)" } else { "Simpan semua" };
+            if kit::tombol(ui, Some(Ikon::SimpanSemua), label, Gaya::Utama, w, any && self.progress.is_none()).on_hover_text("Ctrl+Shift+S").clicked() {
+                self.do_save_all();
+            }
         });
     }
 
@@ -733,181 +744,172 @@ impl App {
         let mut changed_logo = false;
         egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            egui::CollapsingHeader::new("Tanggal dan jam").default_open(true).show(ui, |ui| {
-                ui.label("Tanggal mulai (YYYY-MM-DD)");
-                ui.horizontal(|ui| {
-                    if date_edit(ui, &mut self.def_date, &mut self.def_date_s) {
-                        self.follow_dates();
-                    }
-                });
-                if ui.button(format!("Terapkan tanggal: {}", self.scope_label())).clicked() {
+            let scope = self.scope_label();
+            kit::bagian(ui, "Tanggal", true, |ui| {
+                kit::label(ui, "Tanggal mulai (YYYY-MM-DD)");
+                let w = ui.available_width();
+                if date_edit(ui, &mut self.def_date, &mut self.def_date_s, w) {
+                    self.follow_dates();
+                }
+                if kit::tombol_penuh(ui, &format!("Terapkan ke {scope}")).clicked() {
                     self.apply_date();
                 }
+            });
+
+            kit::bagian(ui, "Jam", true, |ui| {
+                kit::segmen(ui, &mut self.s.random_mode, &[(true, "Jam acak"), (false, "Jam manual")]);
+                if self.s.random_mode {
+                    kit::label(ui, "Shift");
+                    kit::segmen(ui, &mut self.s.shift, &[(Shift::Custom, "Kustom"), (Shift::Day, "Siang"), (Shift::Night, "Malam")]);
+                    let sh = &mut self.s;
+                    let [ds, de, ns, ne] = &mut self.shift_s;
+                    let (a, b, bs, be) = match sh.shift {
+                        Shift::Custom => (&mut sh.range_start, &mut sh.range_end, &mut self.start_s, &mut self.end_s),
+                        Shift::Day => (&mut sh.day_start, &mut sh.day_end, ds, de),
+                        Shift::Night => (&mut sh.night_start, &mut sh.night_end, ns, ne),
+                    };
+                    ui.horizontal(|ui| {
+                        let w = kit::bagi(ui, 2);
+                        for (judul, v, buf) in [("Dari", a, bs), ("Sampai", b, be)] {
+                            ui.vertical(|ui| {
+                                ui.set_width(w);
+                                kit::label(ui, judul);
+                                time_edit(ui, v, buf, w);
+                            });
+                        }
+                    });
+                    if self.s.shift == Shift::Night {
+                        kit::label(ui, "Jam setelah 00.00 memakai tanggal berikutnya (tampil +1).");
+                    }
+                    kit::saklar(ui, "Berurutan naik per tanggal", &mut self.s.ascending);
+                    if kit::tombol_penuh(ui, &format!("Acak jam {scope}")).clicked() {
+                        self.randomize_times();
+                    }
+                } else {
+                    let w = ui.available_width();
+                    time_edit(ui, &mut self.manual_time, &mut self.manual_time_s, w);
+                    if kit::tombol_penuh(ui, &format!("Terapkan ke {scope}")).clicked() {
+                        self.apply_manual_time();
+                    }
+                }
+            });
+
+            kit::bagian(ui, "Keterangan", true, |ui| {
+                kit::label(ui, "Lokasi");
+                kit::isian(ui, &mut self.s.lokasi, "");
+                kit::label(ui, "Hashtag");
+                kit::isian(ui, &mut self.s.hashtag, "");
+                kit::label(ui, "Teks tambahan");
+                kit::isian(ui, &mut self.s.extra, "Opsional");
                 ui.separator();
-                ui.label(RichText::new("Batch tanggal").strong());
-                ui.checkbox(&mut self.s.skip_weekend, "Lewati Sabtu dan Minggu");
-                ui.horizontal(|ui| {
-                    ui.label("Ganti hari tiap");
+                kit::label(ui, "Baris yang ditampilkan");
+                kit::saklar(ui, "Tanggal", &mut self.s.fmt.show_date);
+                kit::saklar(ui, "Jam", &mut self.s.fmt.show_time);
+                kit::saklar(ui, "Lokasi", &mut self.s.show_lokasi);
+                kit::saklar(ui, "Hashtag", &mut self.s.show_hashtag);
+                kit::saklar(ui, "Teks tambahan", &mut self.s.show_extra);
+            });
+
+            kit::bagian(ui, "Sebar tanggal otomatis", false, |ui| {
+                kit::saklar(ui, "Lewati Sabtu dan Minggu", &mut self.s.skip_weekend);
+                baris(ui, "Ganti hari tiap (foto)", |ui| {
                     ui.add(egui::DragValue::new(&mut self.s.auto_every).range(1..=999));
-                    ui.label("foto");
                 });
-                if ui.button(format!("Tanggal otomatis: {}", self.scope_label())).clicked() {
+                if kit::tombol_penuh(ui, &format!("Ganti hari untuk {scope}")).clicked() {
                     self.apply_auto_dates();
                 }
-                ui.horizontal(|ui| {
-                    ui.label("Sampai tanggal");
-                    date_edit(ui, &mut self.end_date, &mut self.end_date_s);
-                });
-                if ui.button(format!("Sebar ke rentang tanggal: {}", self.scope_label())).on_hover_text("Foto dibagi rata ke setiap hari dari tanggal mulai sampai tanggal akhir, sesuai urutan daftar").clicked() {
+                ui.separator();
+                kit::label(ui, "Sebar dari tanggal mulai sampai");
+                let w = ui.available_width();
+                date_edit(ui, &mut self.end_date, &mut self.end_date_s, w);
+                if kit::tombol_penuh(ui, &format!("Sebar rata {scope}")).on_hover_text("Foto dibagi rata ke setiap hari dari tanggal mulai sampai tanggal akhir, sesuai urutan daftar").clicked() {
                     self.apply_date_range();
                 }
-                ui.separator();
-                ui.label(RichText::new("Jam").strong());
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.s.random_mode, true, "Jam acak");
-                    ui.selectable_value(&mut self.s.random_mode, false, "Jam manual");
-                });
-                let sh = &mut self.s;
-                for (v, name, a, b, ia) in [
-                    (Shift::Custom, "Kustom", &mut sh.range_start, &mut sh.range_end, 99usize),
-                    (Shift::Day, "Siang", &mut sh.day_start, &mut sh.day_end, 0),
-                    (Shift::Night, "Malam", &mut sh.night_start, &mut sh.night_end, 2),
-                ] {
-                    ui.horizontal(|ui| {
-                        ui.selectable_value(&mut sh.shift, v, name);
-                        let (bs, be) = if ia == 99 { (&mut self.start_s, &mut self.end_s) } else {
-                            let (l, r) = self.shift_s.split_at_mut(ia + 1);
-                            (&mut l[ia], &mut r[0])
-                        };
-                        time_edit(ui, a, bs);
-                        ui.label("–");
-                        time_edit(ui, b, be);
-                    });
-                }
-                ui.label(RichText::new("Shift malam melewati 00.00: jam setelah tengah malam memakai tanggal berikutnya (tampil +1).").weak().small());
-                ui.checkbox(&mut self.s.ascending, "Berurutan naik (per tanggal dan shift)");
-                if ui.button(format!("Acak jam: {}", self.scope_label())).clicked() {
-                    self.randomize_times();
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Jam manual");
-                    time_edit(ui, &mut self.manual_time, &mut self.manual_time_s);
-                });
-                if ui.button(format!("Terapkan jam: {}", self.scope_label())).clicked() {
-                    self.apply_manual_time();
-                }
             });
 
-            egui::CollapsingHeader::new("Keterangan").default_open(true).show(ui, |ui| {
-                let w = ui.available_width();
-                ui.label("Lokasi");
-                ui.add(egui::TextEdit::singleline(&mut self.s.lokasi).desired_width(w));
-                ui.label("Hashtag");
-                ui.add(egui::TextEdit::singleline(&mut self.s.hashtag).desired_width(w));
-                ui.label("Teks tambahan");
-                ui.add(egui::TextEdit::singleline(&mut self.s.extra).hint_text("Opsional").desired_width(w));
-                ui.label("Baris yang ditampilkan");
-                ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut self.s.fmt.show_date, "Tanggal");
-                    ui.checkbox(&mut self.s.fmt.show_time, "Jam");
-                    ui.checkbox(&mut self.s.show_lokasi, "Lokasi");
-                    ui.checkbox(&mut self.s.show_hashtag, "Hashtag");
-                    ui.checkbox(&mut self.s.show_extra, "Tambahan");
-                });
-            });
-
-            egui::CollapsingHeader::new("Format tanggal dan jam").show(ui, |ui| {
+            kit::bagian(ui, "Format tanggal dan jam", false, |ui| {
                 let labels = [(DateFormat::Short, "16 Sep 2026"), (DateFormat::Slash, "16/09/2026"), (DateFormat::Long, "Rabu, 16 September 2026")];
                 let cur = labels.iter().find(|l| l.0 == self.s.fmt.date_format).map_or("", |l| l.1);
-                egui::ComboBox::from_label("Format tanggal").selected_text(cur).show_ui(ui, |ui| {
+                kit::label(ui, "Format tanggal");
+                egui::ComboBox::from_id_salt("format_tanggal").width(ui.available_width()).selected_text(cur).show_ui(ui, |ui| {
                     for (v, t) in labels {
                         ui.selectable_value(&mut self.s.fmt.date_format, v, t);
                     }
                 });
-                ui.label("Pemisah jam");
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.s.fmt.dot_sep, true, "16.22.41");
-                    ui.selectable_value(&mut self.s.fmt.dot_sep, false, "16:22:41");
-                });
-                ui.label("Sistem jam");
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.s.fmt.hour12, false, "24 jam");
-                    ui.selectable_value(&mut self.s.fmt.hour12, true, "12 jam");
-                });
-                ui.checkbox(&mut self.s.fmt.seconds, "Tampilkan detik");
+                kit::label(ui, "Pemisah jam");
+                kit::segmen(ui, &mut self.s.fmt.dot_sep, &[(true, "16.22.41"), (false, "16:22:41")]);
+                kit::label(ui, "Sistem jam");
+                kit::segmen(ui, &mut self.s.fmt.hour12, &[(false, "24 jam"), (true, "12 jam")]);
+                kit::saklar(ui, "Tampilkan detik", &mut self.s.fmt.seconds);
             });
 
-            egui::CollapsingHeader::new("Tampilan teks").show(ui, |ui| {
-                ui.label("Posisi");
+            kit::bagian(ui, "Tampilan teks", false, |ui| {
+                kit::label(ui, "Posisi");
                 pos_picker(ui, &mut self.s.text_pos, "pos_text");
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.s.bold, false, "Regular");
-                    ui.selectable_value(&mut self.s.bold, true, "Bold");
-                });
-                pct_slider(ui, "Ukuran", &mut self.s.text_scale, 50.0..=250.0);
-                pct_slider(ui, "Margin", &mut self.s.margin, 0.0..=300.0);
-                ui.horizontal(|ui| {
+                kit::segmen(ui, &mut self.s.bold, &[(false, "Regular"), (true, "Bold")]);
+                kit::penggeser(ui, "Ukuran", &mut self.s.text_scale, 50.0..=250.0);
+                kit::penggeser(ui, "Margin", &mut self.s.margin, 0.0..=300.0);
+                kit::penggeser(ui, "Transparansi", &mut self.s.opacity, 10.0..=100.0);
+                kit::penggeser(ui, "Bayangan", &mut self.s.shadow, 0.0..=100.0);
+                baris(ui, "Warna teks", |ui| {
                     ui.color_edit_button_srgb(&mut self.s.color);
-                    ui.label("Warna teks");
                 });
-                pct_slider(ui, "Transparansi", &mut self.s.opacity, 10.0..=100.0);
-                pct_slider(ui, "Bayangan", &mut self.s.shadow, 0.0..=100.0);
-                ui.checkbox(&mut self.s.box_on, "Kotak latar");
-                ui.add_enabled_ui(self.s.box_on, |ui| {
-                    ui.horizontal(|ui| {
+                ui.separator();
+                kit::saklar(ui, "Kotak latar", &mut self.s.box_on);
+                if self.s.box_on {
+                    baris(ui, "Warna kotak", |ui| {
                         ui.color_edit_button_srgb(&mut self.s.box_color);
-                        ui.label("Warna kotak");
                     });
-                    pct_slider(ui, "Transparansi kotak", &mut self.s.box_opacity, 10.0..=100.0);
-                });
+                    kit::penggeser(ui, "Transparansi", &mut self.s.box_opacity, 10.0..=100.0);
+                }
             });
 
-            egui::CollapsingHeader::new("Logo").default_open(true).show(ui, |ui| {
+            kit::bagian(ui, "Logo", false, |ui| {
                 match &self.logo_tex {
                     Some(t) => {
-                        ui.add(egui::Image::new(t).max_size(Vec2::new(ui.available_width(), 70.0)).maintain_aspect_ratio(true));
+                        ui.vertical_centered(|ui| ui.add(egui::Image::new(t).max_size(Vec2::new(ui.available_width(), 70.0)).maintain_aspect_ratio(true)));
                     }
-                    None => {
-                        ui.label(RichText::new("Belum ada logo").weak());
-                    }
+                    None => kit::label(ui, "Belum ada logo"),
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Pilih logo").clicked() {
+                    let w = kit::bagi(ui, 2);
+                    if kit::tombol(ui, None, "Pilih logo", Gaya::Biasa, w, true).clicked() {
                         platform::pick_logo(self.n.clone());
                     }
-                    if ui.add_enabled(self.s.logo_png.is_some(), egui::Button::new("Hapus logo")).clicked() {
+                    if kit::tombol(ui, None, "Hapus logo", Gaya::Bahaya, w, self.s.logo_png.is_some()).clicked() {
                         self.s.logo_png = None;
                         changed_logo = true;
                     }
                 });
-                ui.label("Posisi");
+                kit::label(ui, "Posisi");
                 pos_picker(ui, &mut self.s.logo_pos, "pos_logo");
-                pct_slider(ui, "Ukuran", &mut self.s.logo_scale, 30.0..=250.0);
-                pct_slider(ui, "Transparansi", &mut self.s.logo_opacity, 10.0..=100.0);
+                kit::penggeser(ui, "Ukuran", &mut self.s.logo_scale, 30.0..=250.0);
+                kit::penggeser(ui, "Transparansi", &mut self.s.logo_opacity, 10.0..=100.0);
             });
 
-            egui::CollapsingHeader::new("Output").default_open(true).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.s.png, false, "JPG");
-                    ui.selectable_value(&mut self.s.png, true, "PNG");
-                });
-                ui.add_enabled(!self.s.png, egui::Slider::new(&mut self.s.quality, 60..=100).text("Kualitas JPG"));
+            kit::bagian(ui, "Hasil dan nama file", false, |ui| {
+                kit::segmen(ui, &mut self.s.png, &[(false, "JPG"), (true, "PNG")]);
+                if !self.s.png {
+                    let mut q = f32::from(self.s.quality);
+                    kit::penggeser(ui, "Kualitas", &mut q, 60.0..=100.0);
+                    self.s.quality = q as u8;
+                }
                 ui.separator();
-                ui.label(RichText::new("Nama file").strong());
-                ui.add(egui::TextEdit::singleline(&mut self.s.name_pattern).desired_width(f32::INFINITY).hint_text("{nama}_ts"));
-                ui.label(RichText::new("Token: {nama} {no} {tanggal} {jam} {lokasi}").weak().small());
-                ui.horizontal(|ui| {
-                    ui.label("Nomor mulai");
+                kit::label(ui, "Nama file");
+                kit::isian(ui, &mut self.s.name_pattern, "{nama}_ts");
+                kit::label(ui, "Token: {nama} {no} {tanggal} {jam} {lokasi}");
+                baris(ui, "Nomor mulai", |ui| {
                     ui.add(egui::DragValue::new(&mut self.s.name_start).range(0..=99999));
-                    ui.label("Digit");
+                });
+                baris(ui, "Jumlah digit", |ui| {
                     ui.add(egui::DragValue::new(&mut self.s.name_digits).range(1..=6));
                 });
-                if ui.small_button("Kembalikan ke {nama}_ts").clicked() {
+                if kit::tombol_penuh(ui, "Kembalikan ke {nama}_ts").clicked() {
                     self.s.name_pattern = "{nama}_ts".into();
                 }
                 if let Some(first) = self.items.first() {
                     let ext = if self.s.png { "png" } else { "jpg" };
-                    ui.label(RichText::new(format!("Contoh: {}.{ext}", self.out_base(first))).weak());
+                    kit::label(ui, &format!("Contoh: {}.{ext}", self.out_base(first)));
                 }
             });
         });
@@ -919,17 +921,31 @@ impl App {
 
     fn scope_label(&self) -> String {
         let n = self.items.iter().filter(|i| i.checked).count();
-        if n > 0 { format!("{n} dicentang") } else { "semua foto".into() }
+        if n > 0 { format!("{n} foto dicentang") } else { "semua foto".into() }
     }
 
     fn preview_panel(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
         let avail = ui.available_size();
-        let frame = egui::Frame::new().fill(ui.visuals().extreme_bg_color).corner_radius(10.0).inner_margin(12.0);
+        let frame = kit::kartu(ui);
         let resp = frame
             .show(ui, |ui| {
-                ui.set_min_size(avail - Vec2::splat(24.0));
+                ui.set_min_size(avail - Vec2::splat(28.0));
+                if self.items.is_empty() {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space((ui.available_height() / 2.0 - 90.0).max(0.0));
+                        ui.add(egui::Image::new(&self.ikon).fit_to_exact_size(Vec2::splat(64.0)));
+                        ui.add_space(6.0);
+                        ui.label(kit::judul("Mulai dengan menambah foto", 17.0));
+                        let hint = if self.hp { "Tanggal, jam, dan lokasi ditempel otomatis." } else { "Seret foto ke sini, tekan Ctrl+V, atau klik tombol di bawah." };
+                        ui.label(RichText::new(hint).weak());
+                        ui.add_space(6.0);
+                        // Klik ditangani seluruh kartu di bawah.
+                        kit::tombol(ui, Some(Ikon::Tambah), "Tambah foto", Gaya::Utama, 0.0, true);
+                    });
+                    return;
+                }
                 ui.centered_and_justified(|ui| {
                     let ready = self.cur().filter(|i| matches!(i.state, State::Ready) && i.proxy.is_some());
                     match ready {
@@ -943,19 +959,14 @@ impl App {
                                 self.preview = Some(Preview { key, tex });
                             }
                             let p = self.preview.as_ref().unwrap();
-                            ui.add(egui::Image::new(&p.tex).max_size(ui.available_size()).maintain_aspect_ratio(true).shrink_to_fit());
+                            ui.add(egui::Image::new(&p.tex).max_size(ui.available_size()).maintain_aspect_ratio(true).shrink_to_fit().corner_radius(8.0));
                         }
                         None => {
                             let loading = self.cur().is_some_and(|i| matches!(i.state, State::Loading));
                             if loading {
                                 ui.spinner();
                             } else {
-                                let hint = if self.items.is_empty() {
-                                    "Seret foto ke sini, tekan Ctrl+V, atau klik untuk memilih foto"
-                                } else {
-                                    "Pilih foto di daftar"
-                                };
-                                ui.label(RichText::new(hint).size(16.0).weak());
+                                ui.label(RichText::new("Pilih foto di daftar").size(15.0).weak());
                             }
                         }
                     }
@@ -987,7 +998,7 @@ impl App {
         });
         if hovering {
             let r = resp.rect;
-            ui.painter().rect_stroke(r, 10.0, egui::Stroke::new(2.5, ui.visuals().selection.bg_fill), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(r, 14.0, egui::Stroke::new(2.5, warna(ui).aksen), egui::StrokeKind::Inside);
         }
     }
 
@@ -995,7 +1006,8 @@ impl App {
         ui.horizontal(|ui| {
             ui.heading(format!("Daftar foto ({})", self.items.len()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.menu_button("Kelola", |ui| {
+                let titik = kit::tombol(ui, Some(Ikon::Menu), "", Gaya::Biasa, 0.0, !self.items.is_empty()).on_hover_text("Kelola");
+                egui::Popup::menu(&titik).show(|ui| {
                     if ui.button("Urutkan menurut nama").clicked() {
                         self.sort_items(true);
                         ui.close();
@@ -1025,7 +1037,7 @@ impl App {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add_enabled(n > 0, egui::Button::new("Hapus dicentang")).clicked() {
+                if kit::tombol(ui, Some(Ikon::Hapus), "Hapus dicentang", Gaya::Bahaya, 0.0, n > 0).clicked() {
                     let ids: Vec<u64> = self.items.iter().filter(|i| i.checked).map(|i| i.id).collect();
                     for id in ids {
                         self.remove(id);
@@ -1033,9 +1045,11 @@ impl App {
                 }
             });
         });
-        ui.separator();
         if self.items.is_empty() {
-            ui.label(RichText::new("Belum ada foto.").weak());
+            kit::kartu(ui).show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                ui.centered_and_justified(|ui| ui.label(RichText::new("Belum ada foto.").weak()));
+            });
             return;
         }
 
@@ -1043,6 +1057,7 @@ impl App {
         let mut row_rects: Vec<egui::Rect> = Vec::new();
         let mut dropped: Option<(usize, usize)> = None;
         let selected = self.selected;
+        let hp = self.hp;
         let hints: Vec<String> = self.items.iter().map(|x| self.out_base(x)).collect();
         let lokasi_hint = self.s.lokasi.clone();
         let hashtag_hint = self.s.hashtag.clone();
@@ -1052,10 +1067,13 @@ impl App {
             for i in 0..n_items {
                 let it = &mut self.items[i];
                 let is_sel = selected == Some(it.id);
-                let fill = if is_sel { ui.visuals().selection.bg_fill.gamma_multiply(0.28) } else { ui.visuals().faint_bg_color };
-                let out = egui::Frame::new().fill(fill).corner_radius(9.0).inner_margin(8.0).show(ui, |ui| {
+                let garis = if is_sel { egui::Stroke::new(2.0, warna(ui).aksen) } else { egui::Stroke::new(2.0, warna(ui).kartu) };
+                let out = kit::kartu(ui).inner_margin(10.0).stroke(garis).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
+                        // Di HP urutan diubah lewat Naik/Turun atau tekan lama, supaya baris muat.
                         let id = ui.scope_id().with(("row", it.id));
+                        if !hp {
                         ui.dnd_drag_source(id, i, |ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::new(12.0, 40.0), Sense::hover());
                             for k in 0..3 {
@@ -1066,6 +1084,7 @@ impl App {
                         })
                         .response
                         .on_hover_text("Geser untuk mengubah urutan");
+                        }
                         ui.checkbox(&mut it.checked, "");
                         match &it.thumb {
                             Some(t) => {
@@ -1081,38 +1100,39 @@ impl App {
                         }
                         ui.vertical(|ui| {
                             ui.horizontal(|ui| {
-                                let toggle = if it.open { "Tutup" } else { "Detail" };
                                 let title = format!("{}. {}", i + 1, it.name);
-                                ui.add(egui::Label::new(RichText::new(title).strong()).truncate());
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.small_button(toggle).on_hover_text("Pengaturan khusus foto ini").clicked() {
+                                    if kit::tombol_panah(ui, it.open).on_hover_text("Pengaturan khusus foto ini").clicked() {
                                         it.open = !it.open;
                                     }
+                                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                        ui.add(egui::Label::new(kit::judul(title, 13.0)).truncate());
+                                    });
                                 });
                             });
                             if let State::Failed(e) = &it.state {
-                                ui.colored_label(Color32::from_rgb(220, 70, 70), format!("Gagal dibaca: {e}"));
+                                ui.colored_label(ui.visuals().error_fg_color, format!("Gagal dibaca: {e}"));
                             } else {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 3.0;
-                                    if ui.small_button("−").on_hover_text("Mundur sehari").clicked() {
+                                    if !hp && ui.add(egui::Button::new("−").min_size(Vec2::new(26.0, 30.0))).on_hover_text("Mundur sehari").clicked() {
                                         it.date = it.date.add_days(-1);
                                         it.date_manual = true;
                                         it.date_s = it.date.iso();
                                         action = Some((it.id, "date"));
                                     }
-                                    if date_edit(ui, &mut it.date, &mut it.date_s) {
+                                    if date_edit(ui, &mut it.date, &mut it.date_s, if hp { 90.0 } else { 96.0 }) {
                                         it.date_manual = true;
                                         action = Some((it.id, "date"));
                                     }
-                                    if ui.small_button("+").on_hover_text("Maju sehari").clicked() {
+                                    if !hp && ui.add(egui::Button::new("+").min_size(Vec2::new(26.0, 30.0))).on_hover_text("Maju sehari").clicked() {
                                         it.date = it.date.add_days(1);
                                         it.date_manual = true;
                                         it.date_s = it.date.iso();
                                         action = Some((it.id, "date"));
                                     }
                                     ui.add_space(4.0);
-                                    if time_edit(ui, &mut it.time, &mut it.time_s) {
+                                    if time_edit(ui, &mut it.time, &mut it.time_s, if hp { 70.0 } else { 74.0 }) {
                                         it.carry = false;
                                         action = Some((it.id, "time"));
                                     }
@@ -1125,64 +1145,64 @@ impl App {
                     });
                     if it.open {
                         ui.separator();
-                        let w = ui.available_width();
-                        ui.label("Lokasi");
-                        ui.add(egui::TextEdit::singleline(&mut it.o.lokasi).hint_text(if lokasi_hint.is_empty() { "Ikuti umum" } else { &lokasi_hint }).desired_width(w));
-                        ui.label("Hashtag");
-                        ui.add(egui::TextEdit::singleline(&mut it.o.hashtag).hint_text(if hashtag_hint.is_empty() { "Ikuti umum" } else { &hashtag_hint }).desired_width(w));
+                        kit::label(ui, "Lokasi");
+                        kit::isian(ui, &mut it.o.lokasi, if lokasi_hint.is_empty() { "Ikuti umum" } else { &lokasi_hint });
+                        kit::label(ui, "Hashtag");
+                        kit::isian(ui, &mut it.o.hashtag, if hashtag_hint.is_empty() { "Ikuti umum" } else { &hashtag_hint });
+                        kit::label(ui, "Nama file output");
+                        kit::isian(ui, &mut it.o.out_name, &hints[i]);
                         ui.horizontal(|ui| {
-                            let cur = it.o.pos.map_or("Ikuti umum", |p| POS_NAME[p as usize]);
-                            egui::ComboBox::from_id_salt(("pos", it.id)).selected_text(cur).show_ui(ui, |ui| {
-                                ui.selectable_value(&mut it.o.pos, None, "Ikuti umum");
-                                for (k, n) in POS_NAME.iter().enumerate() {
-                                    ui.selectable_value(&mut it.o.pos, Some(k as u8), *n);
+                            let w = kit::bagi(ui, 2);
+                            ui.vertical(|ui| {
+                                ui.set_width(w);
+                                kit::label(ui, "Posisi teks");
+                                let cur = it.o.pos.map_or("Ikuti umum", |p| POS_NAME[p as usize]);
+                                egui::ComboBox::from_id_salt(("pos", it.id)).width(w).selected_text(cur).show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut it.o.pos, None, "Ikuti umum");
+                                    for (k, n) in POS_NAME.iter().enumerate() {
+                                        ui.selectable_value(&mut it.o.pos, Some(k as u8), *n);
+                                    }
+                                });
+                            });
+                            ui.vertical(|ui| {
+                                ui.set_width(w);
+                                kit::label(ui, "Shift");
+                                let cur = match it.o.shift { None => "Ikuti umum", Some(Shift::Custom) => "Kustom", Some(Shift::Day) => "Siang", Some(Shift::Night) => "Malam" };
+                                egui::ComboBox::from_id_salt(("shift", it.id)).width(w).selected_text(cur).show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut it.o.shift, None, "Ikuti umum");
+                                    ui.selectable_value(&mut it.o.shift, Some(Shift::Day), "Siang");
+                                    ui.selectable_value(&mut it.o.shift, Some(Shift::Night), "Malam");
+                                    ui.selectable_value(&mut it.o.shift, Some(Shift::Custom), "Kustom");
+                                });
+                            });
+                        });
+                        let mut custom = it.o.scale.is_some();
+                        if kit::saklar(ui, "Ukuran teks khusus", &mut custom).changed() {
+                            it.o.scale = custom.then_some(100.0);
+                        }
+                        if let Some(s) = &mut it.o.scale {
+                            kit::penggeser(ui, "Ukuran", s, 30.0..=300.0);
+                        }
+                        kit::saklar(ui, "Sembunyikan logo", &mut it.o.hide_logo);
+                        kit::saklar(ui, "Sembunyikan teks", &mut it.o.hide_text);
+                        for grup in [
+                            [("Naik", "up"), ("Turun", "down"), ("Gandakan", "dup")],
+                            [("Acak jam", "rand"), ("Ikuti umum", "reset"), ("Hapus", "del")],
+                        ] {
+                            ui.horizontal(|ui| {
+                                let w = kit::bagi(ui, 3);
+                                for (label, what) in grup {
+                                    let gaya = if what == "del" { Gaya::Bahaya } else { Gaya::Biasa };
+                                    if kit::tombol(ui, None, label, gaya, w, true).clicked() {
+                                        if what == "reset" {
+                                            it.o = ItemOpts::default();
+                                        } else {
+                                            action = Some((it.id, what));
+                                        }
+                                    }
                                 }
                             });
-                            let mut custom = it.o.scale.is_some();
-                            if ui.checkbox(&mut custom, "Ukuran khusus").changed() {
-                                it.o.scale = custom.then_some(100.0);
-                            }
-                            if let Some(s) = &mut it.o.scale {
-                                ui.add(egui::DragValue::new(s).range(30.0..=300.0).suffix("%"));
-                            }
-                        });
-                        ui.horizontal(|ui| {
-                            let cur = match it.o.shift { None => "Ikuti umum", Some(Shift::Custom) => "Kustom", Some(Shift::Day) => "Siang", Some(Shift::Night) => "Malam" };
-                            ui.label("Shift");
-                            egui::ComboBox::from_id_salt(("shift", it.id)).selected_text(cur).show_ui(ui, |ui| {
-                                ui.selectable_value(&mut it.o.shift, None, "Ikuti umum");
-                                ui.selectable_value(&mut it.o.shift, Some(Shift::Day), "Siang");
-                                ui.selectable_value(&mut it.o.shift, Some(Shift::Night), "Malam");
-                                ui.selectable_value(&mut it.o.shift, Some(Shift::Custom), "Kustom");
-                            });
-                        });
-                        ui.horizontal(|ui| {
-                            ui.checkbox(&mut it.o.hide_logo, "Sembunyikan logo");
-                            ui.checkbox(&mut it.o.hide_text, "Sembunyikan teks");
-                        });
-                        ui.label("Nama file output");
-                        let hint = hints[i].clone();
-                        ui.add(egui::TextEdit::singleline(&mut it.o.out_name).hint_text(hint).desired_width(w));
-                        ui.horizontal(|ui| {
-                            if ui.button("Acak jam").clicked() {
-                                action = Some((it.id, "rand"));
-                            }
-                            if ui.small_button("Naik").clicked() {
-                                action = Some((it.id, "up"));
-                            }
-                            if ui.small_button("Turun").clicked() {
-                                action = Some((it.id, "down"));
-                            }
-                            if ui.small_button("Gandakan").clicked() {
-                                action = Some((it.id, "dup"));
-                            }
-                            if ui.button("Kembalikan ke umum").clicked() {
-                                it.o = ItemOpts::default();
-                            }
-                            if ui.button(RichText::new("Hapus").color(Color32::from_rgb(220, 70, 70))).clicked() {
-                                action = Some((it.id, "del"));
-                            }
-                        });
+                        }
                     }
                 });
                 let rect = out.response.rect;
@@ -1214,7 +1234,7 @@ impl App {
                             }
                         }
                         ui.separator();
-                        if ui.button(RichText::new("Hapus").color(Color32::from_rgb(220, 70, 70))).clicked() {
+                        if ui.button(RichText::new("Hapus").color(ui.visuals().error_fg_color)).clicked() {
                             action = Some((it.id, "del"));
                         }
                     });
@@ -1227,7 +1247,7 @@ impl App {
                     let slot = row_rects.iter().position(|r| p.y < r.center().y).unwrap_or(row_rects.len());
                     let y = if slot < row_rects.len() { row_rects[slot].top() - 2.0 } else { row_rects.last().map_or(0.0, |r| r.bottom() + 1.0) };
                     let x = row_rects.first().map_or(ui.min_rect().x_range(), |r| r.x_range());
-                    ui.painter().hline(x, y, egui::Stroke::new(2.5, ui.visuals().selection.bg_fill));
+                    ui.painter().hline(x, y, egui::Stroke::new(2.5, warna(ui).aksen));
                     if ui.input(|i| i.pointer.any_released()) {
                         dropped = Some((from, slot));
                     }
@@ -1346,11 +1366,11 @@ impl App {
 }
 
 /// Isian tanggal teks. Mengembalikan true bila nilai berubah menjadi tanggal sah.
-fn date_edit(ui: &mut egui::Ui, d: &mut Date, buf: &mut String) -> bool {
+fn date_edit(ui: &mut egui::Ui, d: &mut Date, buf: &mut String, w: f32) -> bool {
     let valid = Date::parse(buf).is_some();
-    let mut te = egui::TextEdit::singleline(buf).desired_width(92.0).hint_text("YYYY-MM-DD");
+    let mut te = kit::baku(egui::TextEdit::singleline(buf)).desired_width(w).hint_text("YYYY-MM-DD");
     if !valid {
-        te = te.text_color(Color32::from_rgb(220, 70, 70));
+        te = te.text_color(ui.visuals().error_fg_color);
     }
     let r = ui.add(te);
     if r.changed() {
@@ -1365,11 +1385,11 @@ fn date_edit(ui: &mut egui::Ui, d: &mut Date, buf: &mut String) -> bool {
     false
 }
 
-fn time_edit(ui: &mut egui::Ui, t: &mut Secs, buf: &mut String) -> bool {
+fn time_edit(ui: &mut egui::Ui, t: &mut Secs, buf: &mut String, w: f32) -> bool {
     let valid = parse_time(buf).is_some();
-    let mut te = egui::TextEdit::singleline(buf).desired_width(78.0).hint_text("HH:MM:SS");
+    let mut te = kit::baku(egui::TextEdit::singleline(buf)).desired_width(w).hint_text("HH:MM:SS");
     if !valid {
-        te = te.text_color(Color32::from_rgb(220, 70, 70));
+        te = te.text_color(ui.visuals().error_fg_color);
     }
     let r = ui.add(te);
     if r.changed() {
@@ -1384,27 +1404,31 @@ fn time_edit(ui: &mut egui::Ui, t: &mut Secs, buf: &mut String) -> bool {
     false
 }
 
-fn pct_slider(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>) {
-    ui.add(egui::Slider::new(v, range).suffix("%").integer().text(label));
+/// Label di kiri, kontrol di kanan.
+fn baris(ui: &mut egui::Ui, label: &str, isi: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.with_layout(Layout::right_to_left(Align::Center), isi);
+    });
 }
 
 /// Pemilih posisi 9 titik.
 fn pos_picker(ui: &mut egui::Ui, v: &mut u8, id: &str) {
     ui.push_id(id, |ui| {
-        let sz = 22.0;
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(sz * 3.0 + 12.0, sz * 3.0 + 12.0), Sense::hover());
+        // Selebar kartu, seperti bingkai foto.
+        let (w, h) = (((ui.available_width() - 12.0) / 3.0).floor(), 26.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w * 3.0 + 12.0, h * 3.0 + 12.0), Sense::hover());
         for k in 0..9u8 {
             let (r, c) = ((k / 3) as f32, (k % 3) as f32);
-            let cell = egui::Rect::from_min_size(rect.min + egui::vec2(c * (sz + 6.0), r * (sz + 6.0)), Vec2::splat(sz));
+            let cell = egui::Rect::from_min_size(rect.min + egui::vec2(c * (w + 6.0), r * (h + 6.0)), Vec2::new(w, h));
             let resp = ui.interact(cell, ui.scope_id().with(k), Sense::click()).on_hover_text(POS_NAME[k as usize]);
             if resp.clicked() {
                 *v = k;
             }
-            let vis = ui.visuals();
+            let t = warna(ui);
             let on = *v == k;
-            let fill = if on { vis.selection.bg_fill } else if resp.hovered() { vis.widgets.hovered.bg_fill } else { vis.widgets.inactive.bg_fill };
-            ui.painter().rect_filled(cell, 6.0, fill);
-            ui.painter().circle_filled(cell.center(), 3.5, if on { Color32::WHITE } else { vis.weak_text_color() });
+            ui.painter().rect_filled(cell, 7.0, if on { t.aksen } else if resp.hovered() { t.sorot } else { t.isi });
+            ui.painter().circle_filled(cell.center(), 3.5, if on { t.di_aksen } else { t.teks2 });
         }
     });
 }
@@ -1415,11 +1439,41 @@ impl eframe::App for App {
         self.drain(&ctx);
         self.handle_input(&ctx);
 
-        egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
-        egui::Panel::bottom("statusbar").show(ui, |ui| self.statusbar(ui));
-        egui::Panel::left("settings").default_size(310.0).size_range(260.0..=460.0).show(ui, |ui| self.settings_panel(ui));
-        egui::Panel::right("list").default_size(380.0).size_range(320.0..=560.0).show(ui, |ui| self.list_panel(ui));
-        egui::CentralPanel::default().show(ui, |ui| self.preview_panel(ui));
+        let latar = warna(ui).dasar;
+        let tepi = |l: i8, r: i8, t: i8, b: i8| egui::Frame::new().fill(latar).inner_margin(egui::Margin { left: l, right: r, top: t, bottom: b });
+        // Lebar asli layar, sebelum pembesaran HP.
+        let lebar = ctx.content_rect().width() * ctx.zoom_factor();
+        let hp = lebar < 700.0;
+        if hp != self.hp {
+            self.hp = hp;
+            ctx.set_zoom_factor(if hp { 1.2 } else { 1.0 });
+        }
+        if lebar < 900.0 {
+            egui::Panel::top("toolbar_hp").exact_size(52.0).show_separator_line(false).frame(tepi(12, 12, 0, 0)).show(ui, |ui| self.toolbar(ui));
+            egui::Panel::bottom("dock").exact_size(72.0).resizable(false).show_separator_line(false).frame(tepi(12, 12, 8, 10)).show(ui, |ui| {
+                kit::dock(ui, &mut self.tab, &[(Ikon::Foto, "Foto"), (Ikon::Daftar, "Daftar"), (Ikon::Atur, "Atur")]);
+            });
+            if self.tab != 2 {
+                egui::Panel::bottom("simpan_hp").resizable(false).show_separator_line(false).frame(tepi(12, 12, 8, 0)).show(ui, |ui| self.save_bar(ui));
+            }
+            if !self.status.is_empty() || self.progress.is_some() {
+                egui::Panel::bottom("status_hp").exact_size(26.0).show_separator_line(false).frame(tepi(14, 14, 0, 0)).show(ui, |ui| self.statusbar(ui));
+            }
+            egui::CentralPanel::default().frame(tepi(12, 12, 0, 0)).show(ui, |ui| match self.tab {
+                0 => self.preview_panel(ui),
+                1 => self.list_panel(ui),
+                _ => self.settings_panel(ui),
+            });
+            return;
+        }
+        egui::Panel::top("toolbar").exact_size(56.0).show_separator_line(false).frame(tepi(16, 12, 0, 0)).show(ui, |ui| self.toolbar(ui));
+        egui::Panel::bottom("statusbar").exact_size(32.0).show_separator_line(false).frame(tepi(16, 16, 0, 0)).show(ui, |ui| self.statusbar(ui));
+        egui::Panel::left("settings").default_size(312.0).size_range(300.0..=460.0).show_separator_line(false).frame(tepi(12, 6, 0, 0)).show(ui, |ui| self.settings_panel(ui));
+        egui::Panel::right("list").default_size(400.0).size_range(390.0..=560.0).show_separator_line(false).frame(tepi(6, 12, 0, 0)).show(ui, |ui| {
+            egui::Panel::bottom("simpan").show_separator_line(false).frame(tepi(0, 0, 10, 0)).show(ui, |ui| self.save_bar(ui));
+            egui::CentralPanel::default().frame(tepi(0, 0, 0, 0)).show(ui, |ui| self.list_panel(ui));
+        });
+        egui::CentralPanel::default().frame(tepi(6, 6, 0, 0)).show(ui, |ui| self.preview_panel(ui));
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

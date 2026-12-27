@@ -1,10 +1,12 @@
 # TStamp
 
 Menambahkan timestamp, lokasi, hashtag, dan logo pada foto, untuk laporan logbook.
-Ditulis dengan Rust murni (egui). Satu kode untuk aplikasi Windows dan aplikasi web (WASM).
+Ditulis dengan Rust murni (egui), berjalan di browser lewat WASM.
 
-- Windows: unduh `TStamp.exe` (portable) dari [halaman Rilis](https://github.com/roob360/TStamp/releases/latest).
-- Web: [roob360.github.io/TStamp/app](https://roob360.github.io/TStamp/app/). Semua diproses di browser, foto tidak diunggah.
+Buka [roob360.github.io/TStamp/app](https://roob360.github.io/TStamp/app/) di HP, tablet, atau komputer. Semua diproses di browser, foto tidak diunggah.
+Bisa dipasang sebagai aplikasi (PWA) dan dibuka tanpa internet: tombol Pasang di Chrome atau Edge, Bagikan lalu Tambah ke Layar Utama di Safari iPhone.
+
+Versi Windows (`TStamp.exe`) di [halaman Rilis](https://github.com/roob360/TStamp/releases) tidak diperbarui lagi; pakai versi web.
 
 ## Fitur
 
@@ -48,7 +50,9 @@ cargo test                   # uji inti
 - `src/core.rs`: tanggal, jam, format, jam acak (tanpa UI).
 - `src/stamp.rs`: baca gambar, gambar teks/kotak/logo, simpan JPG/PNG.
 - `src/platform.rs`: bagian yang beda desktop dan web (dialog file, thread/async, clipboard, ZIP).
+- `src/ui.rs`: tema dan komponen bersama (kartu, tombol, saklar, segmented, ikon).
 - `src/app.rs`: antarmuka.
-- `assets/`: font Roboto (SIL OFL) yang ditanam ke dalam program.
+- `web/`: halaman, manifest, ikon, dan service worker PWA.
+- `assets/`: font Roboto (teks stempel) dan Inter (antarmuka), keduanya SIL OFL, ditanam ke dalam program.
 
 Catatan: pilihan font sistem (Segoe UI, Arial, dll.) dihapus karena web tidak punya akses ke font sistem; teks selalu memakai Roboto.
