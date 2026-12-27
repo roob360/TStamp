@@ -20,7 +20,9 @@ Ditulis dengan Rust murni (egui). Satu kode untuk aplikasi Windows dan aplikasi 
 - Simpan satu foto, simpan semua (folder di Windows, satu ZIP di web), atau salin ke clipboard.
 - Pengaturan diingat (file di Windows, localStorage di web).
 
-Pintasan: Ctrl+V tempel, Ctrl+C salin, Ctrl+S simpan, Ctrl+Shift+S simpan semua, Delete hapus, panah atas/bawah pilih foto.
+Klik kanan pada pratinjau atau foto di daftar untuk menu cepat.
+
+Pintasan: Ctrl+V tempel gambar atau file foto, Ctrl+C salin, Ctrl+S simpan, Ctrl+Shift+S simpan semua, Delete hapus, panah atas/bawah pilih foto.
 
 ## Membangun dan merilis (semua lokal)
 

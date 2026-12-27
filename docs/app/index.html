@@ -12,9 +12,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   
 <script type="module">
-import init, * as bindings from '/TStamp/app/tstamp-468cf2cbe13cc16e.js';
+import init, * as bindings from '/TStamp/app/tstamp-ab1a72d7658e86dd.js';
 
-const wasm = await init({ module_or_path: '/TStamp/app/tstamp-762beb43271cf1a3_bg.wasm' });
+const wasm = await init({ module_or_path: '/TStamp/app/tstamp-ff1711c06730d81e_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -29,7 +29,7 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
     canvas { display: block; width: 100%; height: 100%; }
     #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 16px system-ui, sans-serif; color: #555; }
   </style>
-<link rel="modulepreload" href="/TStamp/app/tstamp-468cf2cbe13cc16e.js" crossorigin="anonymous" integrity="sha384-BOcKhbxBzZeOrK3GyM1P9xVkva0JIG3T3IrSUGoFyi/INa/Havp5R93ipDiTU2R0"><link rel="preload" href="/TStamp/app/tstamp-762beb43271cf1a3_bg.wasm" crossorigin="anonymous" integrity="sha384-jthxzhxzDqI360+1c2xXRQGVzB9/JbRlt81YFf3bipzQghr6B/sM94icwGbDJ5OK" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="/TStamp/app/tstamp-ab1a72d7658e86dd.js" crossorigin="anonymous" integrity="sha384-Hs3wrqYawYYQ0nvynbojaDZWDuAOPKkGYJnY/1fro7sZDMim53x+sLfRNj/qaL9v"><link rel="preload" href="/TStamp/app/tstamp-ff1711c06730d81e_bg.wasm" crossorigin="anonymous" integrity="sha384-U0wU1sq1bwGYWuoam9RSRoFPlEjfko/+hdqPfxLWfnajQr2evsJupTjZKVT6nHi1" as="fetch" type="application/wasm"></head>
 <body>
   <canvas id="tstamp_canvas"></canvas>
   <div id="loading">Memuat TStamp...</div>

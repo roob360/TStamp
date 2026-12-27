@@ -164,6 +164,9 @@ pub struct App {
     preview: Option<Preview>,
     status: String,
     progress: Option<(usize, usize)>,
+    /// Waktu terakhir Ctrl terlihat ditekan (untuk tempel file, lihat handle_input).
+    #[cfg(not(target_arch = "wasm32"))]
+    ctrl_at: f64,
 }
 
 fn today() -> Date {
@@ -227,6 +230,8 @@ impl App {
             preview: None,
             status: String::new(),
             progress: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            ctrl_at: f64::NEG_INFINITY,
         };
         app.reload_logo(&cc.egui_ctx);
         app
@@ -249,6 +254,17 @@ impl App {
                 n.send(Msg::Files(files));
             }
         });
+    }
+
+    /// Tempel file yang disalin dari Explorer. false bila clipboard tidak berisi file.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn paste_files(&self) -> bool {
+        let files = arboard::Clipboard::new().and_then(|mut c| c.get().file_list()).unwrap_or_default();
+        let any = !files.is_empty();
+        if any {
+            self.open_paths(files);
+        }
+        any
     }
 
     // ---------- Pembantu ----------
@@ -950,6 +966,25 @@ impl App {
         if resp.clicked() && self.items.is_empty() {
             platform::pick_images(self.n.clone());
         }
+        egui::Popup::context_menu(&resp).show(|ui| {
+            // Browser hanya mengizinkan tempel lewat Ctrl+V.
+            #[cfg(not(target_arch = "wasm32"))]
+            if ui.button("Tempel").clicked() && !self.paste_files() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                ctx.request_repaint();
+            }
+            if ui.button("Tambah foto").clicked() {
+                platform::pick_images(self.n.clone());
+            }
+            ui.separator();
+            let ready = self.cur().is_some_and(|i| matches!(i.state, State::Ready));
+            if ui.add_enabled(ready, egui::Button::new("Salin ke clipboard")).clicked() {
+                self.do_copy();
+            }
+            if ui.add_enabled(ready, egui::Button::new("Simpan foto ini")).clicked() {
+                self.do_save_one();
+            }
+        });
         if hovering {
             let r = resp.rect;
             ui.painter().rect_stroke(r, 10.0, egui::Stroke::new(2.5, ui.visuals().selection.bg_fill), egui::StrokeKind::Inside);
@@ -1156,6 +1191,33 @@ impl App {
                 if action.is_none() && ui.input(|i| i.pointer.primary_clicked()) && ui.rect_contains_pointer(rect) {
                     action = Some((it.id, "select"));
                 }
+                // Dicek manual, bukan lewat respons baris: isian dan label di dalam baris menelan klik kanan.
+                let right = ui.input(|i| i.pointer.secondary_clicked()) && ui.rect_contains_pointer(rect);
+                if right {
+                    action = Some((it.id, "select"));
+                }
+                egui::Popup::context_menu(&out.response)
+                    .id(ui.scope_id().with(("menu", it.id)))
+                    .open_memory(right.then_some(egui::SetOpenCommand::Bool(true)))
+                    .show(|ui| {
+                        let ready = matches!(it.state, State::Ready);
+                        for (label, what, on) in [
+                            ("Salin ke clipboard", "copy", ready),
+                            ("Simpan foto ini", "save", ready),
+                            ("Gandakan", "dup", ready),
+                            ("Acak jam", "rand", true),
+                            ("Naik", "up", i > 0),
+                            ("Turun", "down", i + 1 < n_items),
+                        ] {
+                            if ui.add_enabled(on, egui::Button::new(label)).clicked() {
+                                action = Some((it.id, what));
+                            }
+                        }
+                        ui.separator();
+                        if ui.button(RichText::new("Hapus").color(Color32::from_rgb(220, 70, 70))).clicked() {
+                            action = Some((it.id, "del"));
+                        }
+                    });
                 ui.add_space(2.0);
             }
 
@@ -1193,6 +1255,14 @@ impl App {
                 "up" => self.shift_item(id, -1),
                 "down" => self.shift_item(id, 1),
                 "dup" => self.duplicate(id),
+                "copy" => {
+                    self.selected = Some(id);
+                    self.do_copy();
+                }
+                "save" => {
+                    self.selected = Some(id);
+                    self.do_save_one();
+                }
                 "date" => {
                     // Foto lain yang mengikuti tanggal ikut berubah.
                     self.follow_dates();
@@ -1208,6 +1278,18 @@ impl App {
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         if !dropped.is_empty() {
             platform::read_dropped(dropped, self.n.clone());
+        }
+        // egui tidak mengirim event bila clipboard berisi file, jadi tangkap saat V dilepas.
+        // Jeda 0,5 detik: Ctrl sering dilepas lebih dulu daripada V.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (now, ctrl, v_up) = ctx.input(|i| (i.time, i.modifiers.command, i.key_released(egui::Key::V)));
+            if ctrl {
+                self.ctrl_at = now;
+            }
+            if v_up && now - self.ctrl_at < 0.5 {
+                self.paste_files();
+            }
         }
         // Paste gambar (desktop; di web ditangani platform::install_web_paste).
         let pasted: Vec<Arc<egui::ColorImage>> = ctx.input(|i| {
